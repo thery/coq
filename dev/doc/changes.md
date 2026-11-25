@@ -46,6 +46,21 @@ generates them, and the safe environment never declares them.
   because one of them was generated in a namespace of its own
   (`UState.set_supply_namespace`, `Evd.set_supply_namespace`).
 
+### Subterm paths in ASTs (Printing Subterm Paths)
+
+- `CAst.t` has a new field `path : CAst.SubtermPath.t option`, the path
+  of the subterm of a printed term that the node comes from, `None` unless
+  the flag `Printing Subterm Paths` is on. The abstract type
+  `CAst.SubtermPath.t` shares the representation of a path with that of
+  its parent (`root`, `child`, `ancestor`, `to_list`). `CAst.t` is a
+  private record, so code that builds nodes with `CAst.make` and matches
+  them with `{ v; loc }` is unchanged. `CAst.make`, `DAst.make` and
+  `DAst.delay` take a new optional argument `?path`, and
+  `CAst.with_path` sets it. Code that re-declares the type with an
+  equation (such as `type 'a t = 'a CAst.t = private { v : 'a; loc :
+  Loc.t option }` in a serialization library) must add the field.
+- `PrintingFlags.print_subterm_paths` is the flag.
+
 ## Changes between Coq 8.17 and Coq 8.18
 
 ### XML protocol

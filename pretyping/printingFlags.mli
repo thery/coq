@@ -115,6 +115,9 @@ val current_ignore_raw : unit -> t
 (** The following flag is still accessed directly, but not when printing constr. *)
 val print_universes : bool ref
 
+(** Set Printing Subterm Paths: printed subterms are tagged with their path *)
+val print_subterm_paths : bool ref
+
 module PrintingInductiveMake (_ : sig
     val encode : Environ.env -> Libnames.qualid -> Names.inductive
     val member_message : Pp.t -> bool -> Pp.t

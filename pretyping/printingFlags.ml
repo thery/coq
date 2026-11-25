@@ -110,6 +110,9 @@ let print_allow_match_default_clause = make_flag ["Printing";"Allow";"Match";"De
 (* extern *)
 let print_coercions = make_flag ["Printing";"Coercions"] false
 
+(* detyping + extern + ppconstr: each printed subterm is tagged with its path *)
+let print_subterm_paths = make_flag ["Printing";"Subterm";"Paths"] false
+
 (* extern + ppconstr *)
 let print_parentheses = make_flag ["Printing";"Parentheses"] false
 
