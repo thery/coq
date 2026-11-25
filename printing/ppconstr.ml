@@ -42,7 +42,79 @@ let tag_type        = tag Tag.univ
 let tag_unparsing   = function
   | UnpTerminal s -> tag Tag.notation
   | _ -> do_not_tag ()
-let tag_constr_expr = do_not_tag
+(* Printing Subterm Paths. A node with a path (its [CAst.path], see
+   Detyping) is first tagged [full_path_tag] followed by its path "i.j.k",
+   root first. When the document of a term is finished,
+   [relative_subterm_paths] replaces each of these tags by the descent
+   from the enclosing tagged box (or from the root, if there is none),
+   which is what the document carries:
+   - "path:" is the root of a printed term;
+   - "path:i.j" is the path of the enclosing tagged box followed by i.j.
+   The path of a box extends the path of the enclosing tagged box: the
+   tagged boxes nest as the constr_expr nodes they print, and a node has
+   the path of the glob_constr node it comes from, which extends the path
+   of its parent (a bound name has the path of a child 0 of a binder below
+   its node). A box whose path is that of the enclosing tagged box (a node
+   and the node made from it, such as a scope delimiter) is not tagged
+   again. Within a document, equal descents share one string. *)
+let full_path_tag = "subterm-path:"
+let tag_subterm_path path pp = match path with
+  | Some p ->
+    Pp.tag (full_path_tag ^ String.concat "." (List.map string_of_int (CAst.SubtermPath.to_list p))) pp
+  | None -> pp
+
+let path_tag = "path:"
+
+(* the path of a tag made by [tag_subterm_path], root first *)
+let path_of_full_tag tag =
+  let n = String.length full_path_tag in
+  if Int.equal (String.length tag) n then []
+  else
+    let s = String.sub tag n (String.length tag - n) in
+    List.map int_of_string (String.split_on_char '.' s)
+
+(* the tag of the descent [down], shared through [table] by the equal
+   descents of a document *)
+let descent_tag table down =
+  match Hashtbl.find_opt table down with
+  | Some tag -> tag
+  | None ->
+    let tag = path_tag ^ String.concat "." (List.map string_of_int down) in
+    Hashtbl.add table down tag; tag
+
+(* the tag of a box at path [p] in the tagged box at path [enclosing], if
+   it needs one *)
+let relative_tag table ~enclosing p = match enclosing, p with
+  | _, [] -> Some path_tag
+  | None, _ -> Some (descent_tag table p)
+  | Some q, _ ->
+    match CList.skipn_at_best (List.length q) p with
+    | [] -> None
+    | down -> Some (descent_tag table down)
+
+let relative_subterm_paths pp =
+  if not !PrintingFlags.print_subterm_paths then pp else
+  let open Pp in
+  let table = Hashtbl.create 17 in
+  let rec aux enclosing pp = match repr pp with
+    | Ppcmd_tag (tag, t) when CString.is_prefix full_path_tag tag ->
+      let p = path_of_full_tag tag in
+      let t = aux (Some p) t in
+      begin match relative_tag table ~enclosing p with
+      | Some tag -> unrepr (Ppcmd_tag (tag, t))
+      | None -> t
+      end
+    | Ppcmd_tag (tag, t) -> unrepr (Ppcmd_tag (tag, aux enclosing t))
+    | Ppcmd_glue l -> unrepr (Ppcmd_glue (List.map (aux enclosing) l))
+    | Ppcmd_box (b, t) -> unrepr (Ppcmd_box (b, aux enclosing t))
+    | Ppcmd_empty | Ppcmd_string _ | Ppcmd_sized_string _ | Ppcmd_print_break _
+    | Ppcmd_force_newline | Ppcmd_comment _ -> pp
+  in
+  aux None pp
+
+let tag_constr_expr (a : _ CAst.t) pp = tag_subterm_path a.CAst.path pp
+(* a bound name has the path of its binder's child 0 *)
+let pr_lname (na : lname) = tag_subterm_path na.CAst.path (pr_lname na)
 let tag_path = tag Tag.path
 let tag_ref = tag Tag.reference
 let tag_var = tag Tag.variable
@@ -386,7 +458,7 @@ and pr_patt ~flags sep pr lev_after inh p =
   let return cmds prec =
     let no_surround = Notation.prec_less prec inh in
     let lev_after = if no_surround then lev_after else no_after in
-    let pp = cmds lev_after in
+    let pp = tag_constr_expr p (cmds lev_after) in
     let pp = if no_surround then pp else surround pp in
     pr_with_comments ?loc:p.CAst.loc (sep() ++ pp) in
   match CAst.(p.v) with
@@ -620,7 +692,7 @@ let pr_appexpl pr lev_after (f,us) l =
       prlist (pr_sep_com spc (pr (Some lapp) (LevelLt lapp))) l ++
       pr_sep_com spc (pr lev_after (LevelLt lapp)) last in
   hov 2 (
-    str "@" ++ pr_reference f ++
+    tag_subterm_path f.CAst.path (str "@" ++ pr_reference f) ++
     pr_universe_instance us ++ pargs)
 
 let pr_app pr lev_after a l =
@@ -888,18 +960,27 @@ let term_pr = ref default_term_pr
 
 let set_term_pr = (:=) term_pr
 
-let pr_simpleconstr = pr no_after lsimpleconstr
-let pr_top = pr no_after ltop
+(* the entry points: each gives a finished document, whose subterm path
+   tags are relative (see [relative_subterm_paths]) *)
+let pr_simpleconstr ~flags c = relative_subterm_paths (pr ~flags no_after lsimpleconstr c)
+let pr_top ~flags c = relative_subterm_paths (pr ~flags no_after ltop c)
 
-let pr_constr_expr_n ~flags env sigma n c : Pp.t = pr_expr ~flags env sigma no_after n c
-let pr_constr_expr ~flags env sigma c : Pp.t = !term_pr.pr_constr_expr ~flags env sigma c
-let pr_lconstr_expr ~flags env sigma c : Pp.t = !term_pr.pr_lconstr_expr ~flags env sigma c
-let pr_constr_pattern_expr ~flags env sigma c : Pp.t = !term_pr.pr_constr_pattern_expr ~flags env sigma c
-let pr_lconstr_pattern_expr ~flags env sigma c : Pp.t = !term_pr.pr_lconstr_pattern_expr ~flags env sigma c
+let pr_constr_expr_n ~flags env sigma n c : Pp.t =
+  relative_subterm_paths @@ pr_expr ~flags env sigma no_after n c
+let pr_constr_expr ~flags env sigma c : Pp.t =
+  relative_subterm_paths @@ !term_pr.pr_constr_expr ~flags env sigma c
+let pr_lconstr_expr ~flags env sigma c : Pp.t =
+  relative_subterm_paths @@ !term_pr.pr_lconstr_expr ~flags env sigma c
+let pr_constr_pattern_expr ~flags env sigma c : Pp.t =
+  relative_subterm_paths @@ !term_pr.pr_constr_pattern_expr ~flags env sigma c
+let pr_lconstr_pattern_expr ~flags env sigma c : Pp.t =
+  relative_subterm_paths @@ !term_pr.pr_lconstr_pattern_expr ~flags env sigma c
 
-let pr_cases_pattern_expr ~flags c : Pp.t = pr_patt ~flags (pr ~flags) no_after ltop c
+let pr_cases_pattern_expr ~flags c : Pp.t =
+  relative_subterm_paths @@ pr_patt ~flags (pr ~flags) no_after ltop c
 
-let pr_binders ~flags env sigma l : Pp.t = pr_undelimited_binders ~flags spc true (pr_expr ~flags env sigma) l
+let pr_binders ~flags env sigma l : Pp.t =
+  relative_subterm_paths @@ pr_undelimited_binders ~flags spc true (pr_expr ~flags env sigma) l
 
 module CompactedDecl = struct
   type t =

@@ -280,8 +280,35 @@ let make_style_stack () =
   let clear () = style_stack := [] in
   open_tag, close_tag, clear
 
+(* Set Printing Subterm Paths: the terminal shows the path tags as text,
+   <p> and </p> around the subterm at path p, with zero width (the layout
+   is the one without them). The document carries each path as the
+   descent from the enclosing tagged box (see Ppconstr); the terminal
+   decodes it with a stack of the paths of the open tagged boxes, root
+   first: "path:" is a root, the path []; "path:i.j" is the path at the
+   top of the stack followed by i.j. Its closing tag pops it. *)
+let path_tag_stack = ref []
+
+let path_tag tag =
+  if PrintingFlags.(!print_subterm_paths) && CString.is_prefix "path:" tag
+  then Some (String.sub tag 5 (String.length tag - 5)) else None
+
+let open_path_tag step =
+  let enclosing = match !path_tag_stack with p :: _ -> p | [] -> [] in
+  let path =
+    if CString.is_empty step then [] else enclosing @ String.split_on_char '.' step
+  in
+  path_tag_stack := path :: !path_tag_stack;
+  String.concat "." path
+
+let close_path_tag () = match !path_tag_stack with
+  | p :: rest -> path_tag_stack := rest; String.concat "." p
+  | [] -> ""
+
 let make_printing_functions () =
   let print_prefix ft = function
+    | Format.String_tag tag when Option.has_some (path_tag tag) ->
+      Format.pp_print_as ft 0 ("<" ^ open_path_tag (Option.get (path_tag tag)) ^ ">")
     | Format.String_tag tag ->
       let (tpfx, ttag) = split_tag tag in
       if tpfx <> end_pfx then
@@ -290,6 +317,8 @@ let make_printing_functions () =
     | _ -> ()
   in
   let print_suffix ft = function
+    | Format.String_tag tag when Option.has_some (path_tag tag) ->
+      Format.pp_print_as ft 0 ("</" ^ close_path_tag () ^ ">")
     | Format.String_tag tag ->
       let (tpfx, ttag) = split_tag tag in
       if tpfx <> start_pfx then

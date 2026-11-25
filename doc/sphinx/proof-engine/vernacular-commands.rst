@@ -1235,6 +1235,104 @@ Printing constructions in full
    potentially ambiguous short names.
 
    This flag is off by default.
+.. _printing-subterm-paths:
+
+Printing subterm paths
+----------------------
+
+.. flag:: Printing Subterm Paths
+
+   This :term:`flag` is meant for user interfaces. When it is on, each
+   printed subterm of a printed term is tagged with its *path* in that
+   term, so that an interface showing the term can tell which subterm is
+   under the mouse or in a selection (for instance, to offer actions on
+   it, as in proof by pointing). The text that is printed does not
+   change: the paths are carried by the tags of the pretty-printing
+   document (``Pp.tag``), which interfaces that receive the document
+   (such as ``coq-lsp`` with its ``Pp`` format, or VsRocq) see. In the
+   terminal (see :ref:`therocqcommands`), the tags are shown as text,
+   ``<p>`` before and ``</p>`` after the subterm at path ``p``, with no
+   width: the layout is the one without them.
+
+   A path is a sequence of numbers separated by dots, the empty path
+   being the printed term itself. The immediate subterms of a term are
+   numbered as follows:
+
+   .. list-table::
+      :header-rows: 1
+
+      * - term
+        - immediate subterms
+      * - application :n:`@term__f @term__1 … @term__n`
+        - :n:`@term__f` at ``0``, :n:`@term__i` at ``i``
+      * - :g:`forall x : T, B`, :g:`fun x : T => B`
+        - the name :g:`x` at ``0``, :g:`T` at ``1``, :g:`B` at ``2``
+      * - :g:`let x : T := v in B`
+        - :g:`x` at ``0``, :g:`T` at ``1``, :g:`v` at ``2``, :g:`B` at ``3``
+      * - :g:`match e return P with … end`
+        - :g:`e` at ``0``, :g:`P` at ``1``, the branches from ``2`` on
+      * - a cast :g:`(t : T)`
+        - :g:`T` at ``0``, :g:`t` at ``1``
+      * - a primitive projection :g:`c.(p)`
+        - :g:`p` at ``0``, :g:`c` at ``1`` (the parameters have no path)
+
+   An arrow :g:`A -> B` is a product whose name is not printed. A branch
+   of a :g:`match` is the abstraction over the arguments of its
+   constructor, and its return clause the abstraction over the indices
+   and the term matched: in a branch :g:`S k => e` at path ``p``, the name
+   :g:`k` is at ``p.0`` and :g:`e` at ``p.2``. In :g:`let (x, y) := e in b`, a
+   :g:`match` with one branch at ``p``, :g:`x` is at ``p.0``, :g:`y` at
+   ``p.2.0`` and :g:`b` at ``p.2.2``. Grouped binders
+   :g:`forall (a b : nat), B` are nested products: :g:`a` at ``0``, the
+   type :g:`nat` printed once at ``1`` (the type of :g:`a`), :g:`b` at
+   ``2.0``, :g:`B` at ``2.2``. The parts of a term that have no such paths
+   (the instance of an existential variable, the bodies of a :g:`fix`,
+   primitive arrays) carry no tags.
+
+   Only the subterms that are printed have a tag: a notation is the
+   subterm its symbols stand for, and its arguments have their own tags;
+   the head of an application printed by a notation, hidden implicit
+   arguments and hidden coercions (the coercion applied, whose argument
+   keeps its own path) are not printed, and have no tag; nor do the
+   names bound by a binder notation (:g:`exists x y, …`) or the ellipsis
+   of :opt:`Printing Depth`. The paths are those of the term as it is
+   printed, under the other printing options: with :flag:`Printing All`,
+   implicit arguments and coercions are printed and tagged.
+
+   A tag carries the path of its subterm relative to the enclosing tagged
+   subterm (or to the root, when there is none), so that the tags of a
+   deep term stay short:
+
+   - ``path:`` is the root of a printed term (each printed term, such as
+     a goal or the type of a hypothesis, has its own root);
+   - ``path:i.j`` is the path of the enclosing tagged subterm followed by
+     ``i.j`` (one or several numbers: several when the subterms in
+     between have no tag).
+
+   The path of a tagged subterm always extends the path of the enclosing
+   tagged subterm. An interface reads the tags with a stack of paths,
+   empty at the start: at an opening tag ``path:`` it pushes the root,
+   at an opening tag ``path:i.j`` the path at the top of the stack (the
+   root if the stack is empty) followed by ``i.j``, and at a closing tag
+   it pops. A subterm whose path is that of the enclosing tagged subterm
+   is not tagged again. The terminal decodes the tags this way and shows
+   the full paths.
+
+   This flag is off by default; when it is off, printing is unchanged.
+
+   .. example::
+
+      In the terminal, after :n:`Set Printing Subterm Paths`, the goal
+      :g:`forall n : nat, n + 0 = n` is shown as
+
+      .. code-block:: text
+
+         <>forall <0>n</0> : <1>nat</1>, <2><2.2><2.2.1>n</2.2.1> + <2.2.2>0</2.2.2></2.2> = <2.3>n</2.3></2></>
+
+      The bound :g:`n` is at ``0``, its type at ``1``, the body at ``2``;
+      in the body, :g:`n + 0` is the second argument of :g:`eq` (``2.2``),
+      its first one, :g:`nat`, being implicit.
+
 
 Checking that printed terms can be parsed back (reversible printing)
 --------------------------------------------------------------------
