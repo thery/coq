@@ -59,6 +59,7 @@ generates them, and the safe environment never declares them.
   `CAst.with_path` sets it. Code that re-declares the type with an
   equation (such as `type 'a t = 'a CAst.t = private { v : 'a; loc :
   Loc.t option }` in a serialization library) must add the field.
+- `Detyping.detype` takes a new optional argument `?paths`.
 - `PrintingFlags.print_subterm_paths` is the flag.
 
 ## Changes between Coq 8.17 and Coq 8.18
